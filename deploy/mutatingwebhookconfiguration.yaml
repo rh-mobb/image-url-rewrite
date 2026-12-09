@@ -1,0 +1,52 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: image-url-rewrite
+  annotations:
+    # service-ca operator injects the CA bundle into clientConfig.
+    service.beta.openshift.io/inject-cabundle: "true"
+webhooks:
+  - name: image-url-rewrite.pods.webhook
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    # Fail: if rewriting enforces use of a mirror, silently skipping it is
+    # worse than blocking. Blast radius is limited to opted-in namespaces.
+    failurePolicy: Fail
+    timeoutSeconds: 5
+    matchPolicy: Equivalent
+    # Rewrites are applied once; rules must not match their own output.
+    reinvocationPolicy: Never
+    clientConfig:
+      service:
+        name: image-url-rewrite
+        namespace: image-url-rewrite
+        path: /mutate
+        port: 443
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+        scope: Namespaced
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["pods/ephemeralcontainers"]
+        scope: Namespaced
+    namespaceSelector:
+      # Opt-in: only namespaces carrying this label are sent to the webhook.
+      matchLabels:
+        image-url-rewrite/enabled: "true"
+      # Never the webhook's own namespace or system namespaces, even if
+      # labelled. Prefixes (openshift-*, kube-*) cannot be expressed here and
+      # are enforced by the server's -exclude-namespace-prefixes flag.
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values:
+            - image-url-rewrite
+            - default
+            - openshift
+            - kube-system
+            - kube-public
+            - kube-node-lease

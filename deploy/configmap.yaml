@@ -1,0 +1,16 @@
+# Rewrite rules. Evaluated in order against the normalized image reference
+# (e.g. "nginx" is matched as "docker.io/library/nginx"); first match wins.
+# "replace" uses Go regexp expansion: $1, ${1}, ${name}, $0 = whole match.
+# Rules must not match their own output, or rewrites would not be idempotent.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: image-url-rewrite-rules
+data:
+  rules.yaml: |
+    rules:
+      # Docker Hub -> Google's public Docker Hub mirror. Replace with your
+      # own mirror/registry for real use.
+      - name: dockerhub-mirror
+        match: '^docker\.io/(.+)$'
+        replace: 'mirror.gcr.io/$1'

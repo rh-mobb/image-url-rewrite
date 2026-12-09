@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: image-url-rewrite
+  labels:
+    app.kubernetes.io/name: image-url-rewrite
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: image-url-rewrite
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: image-url-rewrite
+    spec:
+      serviceAccountName: image-url-rewrite
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: image-url-rewrite
+      containers:
+        - name: webhook
+          image: image-url-rewrite
+          args:
+            - -rules=/etc/image-url-rewrite/rules.yaml
+            - -tls-cert=/etc/webhook/certs/tls.crt
+            - -tls-key=/etc/webhook/certs/tls.key
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          ports:
+            - name: https
+              containerPort: 8443
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: https
+              scheme: HTTPS
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: https
+              scheme: HTTPS
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: certs
+              mountPath: /etc/webhook/certs
+              readOnly: true
+            - name: rules
+              mountPath: /etc/image-url-rewrite
+              readOnly: true
+      volumes:
+        - name: certs
+          secret:
+            secretName: image-url-rewrite-tls
+        - name: rules
+          configMap:
+            name: image-url-rewrite-rules
