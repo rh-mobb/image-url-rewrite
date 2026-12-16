@@ -1,6 +1,8 @@
 # Rewrite rules. Evaluated in order against the normalized image reference
 # (e.g. "nginx" is matched as "docker.io/library/nginx"); first match wins.
 # "replace" uses Go regexp expansion: $1, ${1}, ${name}, $0 = whole match.
+# ${namespace} (or $namespace) expands to the namespace of the Pod.
+# References to capture groups that do not exist are rejected at load time.
 # Rules must not match their own output, or rewrites would not be idempotent.
 apiVersion: v1
 kind: ConfigMap
@@ -14,3 +16,10 @@ data:
       - name: dockerhub-mirror
         match: '^docker\.io/(.+)$'
         replace: 'mirror.gcr.io/$1'
+      # quay.io -> the OpenShift internal registry, as an ImageStream in the
+      # Pod's own namespace. The internal registry only accepts
+      # <namespace>/<imagestream>, so the repository path is flattened to its
+      # last segment: quay.io/org/sub/app:v1 -> .../<namespace>/app:v1
+      - name: quay-mirror
+        match: '^quay\.io/(?:.+/)?([^/:@]+)([:@].*)?$'
+        replace: 'image-registry.openshift-image-registry.svc:5000/${namespace}/$1$2'

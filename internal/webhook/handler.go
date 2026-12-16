@@ -140,7 +140,7 @@ func (h *Handler) review(req *admissionv1.AdmissionRequest) *admissionv1.Admissi
 	rs := h.Rules.Get()
 	var ops []patchOp
 	for _, t := range targets {
-		res, err := rs.Rewrite(t.image)
+		res, err := rs.Rewrite(t.image, req.Namespace)
 		if err != nil {
 			log.Error("rewrite produced invalid image; keeping original", "container", t.name, "err", err)
 			allow.Warnings = append(allow.Warnings, fmt.Sprintf("image-url-rewrite: %v", err))

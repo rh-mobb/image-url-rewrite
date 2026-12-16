@@ -184,3 +184,25 @@ func TestBadRequests(t *testing.T) {
 		t.Errorf("missing request: got %d", w.Code)
 	}
 }
+
+func TestNamespaceVariableUsesRequestNamespace(t *testing.T) {
+	rs, err := rules.Parse([]byte(`
+rules:
+  - name: quay-internal
+    match: '^quay\.io/(?:.+/)?([^/:@]+)([:@].*)?$'
+    replace: 'image-registry.openshift-image-registry.svc:5000/${namespace}/$1$2'
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHandler(t)
+	h.Rules = staticRules{rs}
+	pod := &corev1.Pod{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: "quay.io/org/app:v1"}}}}
+	for _, ns := range []string{"team-a", "team-b"} {
+		got := patches(t, send(t, h, &admissionv1.AdmissionRequest{Namespace: ns, Operation: admissionv1.Create, Object: raw(t, pod)}))
+		want := "image-registry.openshift-image-registry.svc:5000/" + ns + "/app:v1"
+		if got["/spec/containers/0/image"] != want {
+			t.Errorf("%s: got %v, want %q", ns, got, want)
+		}
+	}
+}

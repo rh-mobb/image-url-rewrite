@@ -51,6 +51,8 @@ deploy:
 		'        path: /spec/template/spec/containers/0/image' \
 		'        value: $(IMG)' > "$$tmp/kustomization.yaml" && \
 	oc apply -k "$$tmp"
+	# Image tag is usually unchanged (:latest), so force pods to pick up a new build.
+	oc -n $(NAMESPACE) rollout restart deploy/image-url-rewrite
 	oc -n $(NAMESPACE) rollout status deploy/image-url-rewrite --timeout=180s
 
 undeploy:

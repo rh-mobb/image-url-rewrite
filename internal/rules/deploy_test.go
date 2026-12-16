@@ -25,12 +25,12 @@ func TestDeployConfigMapRules(t *testing.T) {
 		t.Fatalf("deploy/configmap.yaml rules invalid: %v", err)
 	}
 	for _, img := range []string{"nginx", "nginx:1.27", "bitnami/redis:7", "quay.io/a/b:1", "registry.redhat.io/ubi9/ubi"} {
-		first, err := rs.Rewrite(img)
+		first, err := rs.Rewrite(img, "team-a")
 		if err != nil {
 			t.Errorf("%s: %v", img, err)
 			continue
 		}
-		if second, _ := rs.Rewrite(first.Image); second.Changed {
+		if second, _ := rs.Rewrite(first.Image, "team-a"); second.Changed {
 			t.Errorf("%s: not idempotent: %s -> %s", img, first.Image, second.Image)
 		}
 	}

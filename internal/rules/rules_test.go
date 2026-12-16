@@ -39,7 +39,7 @@ func TestRewrite(t *testing.T) {
 		{"Not A Valid Image", "Not A Valid Image", "", false},
 	}
 	for _, tt := range tests {
-		got, err := rs.Rewrite(tt.in)
+		got, err := rs.Rewrite(tt.in, "team-a")
 		if err != nil {
 			t.Errorf("Rewrite(%q) error: %v", tt.in, err)
 			continue
@@ -56,8 +56,8 @@ func TestRewriteIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, in := range []string{"nginx", "quay.io/a/b:1", "docker.io/x/y"} {
-		first, _ := rs.Rewrite(in)
-		second, err := rs.Rewrite(first.Image)
+		first, _ := rs.Rewrite(in, "team-a")
+		second, err := rs.Rewrite(first.Image, "team-a")
 		if err != nil || second.Changed {
 			t.Errorf("rewriting %q twice changed it again: %q -> %q (err %v)", in, first.Image, second.Image, err)
 		}
@@ -74,7 +74,7 @@ rules:
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := rs.Rewrite("nginx")
+	got, err := rs.Rewrite("nginx", "team-a")
 	if err == nil {
 		t.Fatal("expected error for invalid output")
 	}
@@ -125,5 +125,72 @@ func TestStoreReloadKeepsLastGood(t *testing.T) {
 	changed, err := s.Reload()
 	if err != nil || !changed || s.Get().Len() != 1 {
 		t.Fatalf("good reload: changed=%v err=%v len=%d", changed, err, s.Get().Len())
+	}
+}
+
+func TestRewriteNamespace(t *testing.T) {
+	rs, err := Parse([]byte(`
+rules:
+  - name: quay-internal
+    match: '^quay\.io/(?:.+/)?([^/:@]+)([:@].*)?$'
+    replace: 'image-registry.openshift-image-registry.svc:5000/${namespace}/$1$2'
+  - name: unbraced
+    match: '^docker\.io/library/(.+)$'
+    replace: 'registry.example.com/$namespace/$1'
+  - name: literal-dollar
+    match: '^ghcr\.io/(.+)$'
+    replace: 'registry.example.com/$$namespace/$1'
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := "sha256:" + strings.Repeat("c", 64)
+	tests := []struct{ in, ns, want string }{
+		{"quay.io/org/app:v1", "team-a", "image-registry.openshift-image-registry.svc:5000/team-a/app:v1"},
+		{"quay.io/org/sub/app", "team-b", "image-registry.openshift-image-registry.svc:5000/team-b/app"},
+		{"quay.io/app@" + digest, "team-a", "image-registry.openshift-image-registry.svc:5000/team-a/app@" + digest},
+		{"nginx:1.27", "team-c", "registry.example.com/team-c/nginx:1.27"},
+	}
+	for _, tt := range tests {
+		got, err := rs.Rewrite(tt.in, tt.ns)
+		if err != nil || got.Image != tt.want || !got.Changed {
+			t.Errorf("Rewrite(%q, %q) = %+v, %v; want %q", tt.in, tt.ns, got, err, tt.want)
+		}
+	}
+
+	// "$$namespace" is a literal "$namespace", which is not a valid reference.
+	if _, err := rs.Rewrite("ghcr.io/a/b", "team-a"); err == nil {
+		t.Error("expected invalid-reference error for literal $namespace")
+	}
+	// Rules using the namespace variable need a namespace.
+	got, err := rs.Rewrite("quay.io/org/app", "")
+	if err == nil || got.Changed {
+		t.Errorf("expected error and no change with empty namespace, got %+v, %v", got, err)
+	}
+}
+
+func TestTemplateValidation(t *testing.T) {
+	bad := map[string]string{
+		"reserved group":      `{name: a, match: '^(?P<namespace>.+)$', replace: 'x/${namespace}'}`,
+		"group out of range":  `{name: a, match: '^(.+)$', replace: 'x/$2'}`,
+		"unknown named group": `{name: a, match: '^(?P<repo>.+)$', replace: 'x/${rpo}'}`,
+		"digit-text name":     `{name: a, match: '^(.+)$', replace: 'x/$1abc'}`,
+	}
+	for name, rule := range bad {
+		if _, err := Parse([]byte("rules:\n  - " + rule + "\n")); err == nil {
+			t.Errorf("%s: expected error", name)
+		}
+	}
+	good := []string{
+		`{name: a, match: '^(.+)$', replace: 'x/${1}abc'}`,
+		`{name: a, match: '^(?P<repo>.+)$', replace: 'x/${repo}/$repo'}`,
+		`{name: a, match: '^(.+)$', replace: 'x/$$1/$1'}`,
+		`{name: a, match: '^(.+)$', replace: 'x/${namespace}/$1'}`,
+		`{name: a, match: '^(.+)$', replace: 'x/$ {/$1'}`,
+	}
+	for _, rule := range good {
+		if _, err := Parse([]byte("rules:\n  - " + rule + "\n")); err != nil {
+			t.Errorf("%s: unexpected error %v", rule, err)
+		}
 	}
 }
