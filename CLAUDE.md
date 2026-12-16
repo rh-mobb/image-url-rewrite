@@ -17,7 +17,7 @@ go test ./internal/webhook -run TestEphemeralSubresourceOnlyNewContainers -v   #
 make vet
 make lint                      # golangci-lint; the local install needs a Go 1.27-capable build and a v2 config
 make cluster-build              # builds the Containerfile in-cluster (binary BuildConfig) into ImageStream image-url-rewrite/image-url-rewrite
-make deploy                     # oc apply -k via a temp overlay that sets the image to $(IMG); defaults to the internal-registry image above
+make deploy                     # oc apply -k via a temp overlay that sets the image to $(IMG), then rollout restart (the tag is usually :latest)
 make undeploy                   # deletes the MutatingWebhookConfiguration and namespace
 make image push IMG=...         # local podman build/push instead (cluster nodes are amd64; on Apple Silicon add --platform linux/amd64)
 oc kustomize deploy            # render manifests without applying
@@ -35,6 +35,9 @@ oc kustomize deploy            # render manifests without applying
 
 - Rules are evaluated **in order against the normalized reference**, and the **first match wins**. Normalization uses `distribution/reference.ParseNormalizedNamed`, so `nginx` is matched as `docker.io/library/nginx`, and tags and digests are kept.
 - `replace` uses `regexp.ReplaceAllString` expansion: `$1`, `${name}`, and `$0` for the whole match.
+- `${namespace}` / `$namespace` expand to the admitted Pod's namespace (`AdmissionRequest.Namespace`). This happens before regex expansion, by rewriting the template in `Rule.template`. A `match` may not define a capture group named `namespace`.
+- `checkTemplate` rejects references Go would silently expand to `""`: out-of-range `$N`, unknown `${name}`, and `$1abc` (Go reads that as a group named `1abc`; write `${1}abc`). `parseTemplate` mirrors the reference syntax of `regexp.Expand`. Keep the two in sync.
+- The OpenShift internal registry only accepts `<namespace>/<imagestream>`, so rules that target it must flatten the repository path. See the `quay-mirror` rule in `deploy/configmap.yaml`.
 - A matching rule whose output is unchanged (for example `replace: '$0'`) is an allowlist entry. It stops evaluation and keeps the image as originally written.
 - If the output isn't a valid reference, the original image is kept and an admission warning is returned.
 - Images that can't be parsed are left alone.
@@ -54,4 +57,4 @@ oc kustomize deploy            # render manifests without applying
 
 ## Behavior verified on a cluster
 
-On OpenShift 4.22 (ROSA): pods, init containers, and `kubectl debug` ephemeral containers are rewritten in a labelled namespace and left alone in an unlabelled one. ConfigMap edits take effect in about 1 minute, because of the kubelet volume sync delay. To check a rewrite without creating anything, use `oc run ... --dry-run=server -o jsonpath='{.spec.containers[0].image}'`.
+On OpenShift 4.22 (ROSA): pods, init containers, and `kubectl debug` ephemeral containers are rewritten in a labelled namespace and left alone in an unlabelled one. `${namespace}` rules that point at the internal registry pull successfully from an ImageStream in the Pod's own namespace. An Argo CD app (`test/e2e/bgd/`) is rewritten, and Argo CD stays Synced because only Pods are mutated, not the Deployment. If the app's Git repo contains its own Namespace manifest, an opt-in label added with `oc apply` is removed on sync, because of last-applied-configuration. Add the label with `oc create`/`oc label`, or put it in Git. ConfigMap edits take effect in about 1 minute, because of the kubelet volume sync delay. To check a rewrite without creating anything, use `oc run ... --dry-run=server -o jsonpath='{.spec.containers[0].image}'`.

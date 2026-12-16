@@ -1,0 +1,12 @@
+# Created before the Application so the webhook sees bgd's Pods from the start.
+# Use `oc create`, NOT `oc apply`: the bgd repo ships its own Namespace manifest
+# (without our label). If this file were applied, the label would be recorded in
+# last-applied-configuration, and Argo CD's client-side apply would then delete it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: bgd
+  labels:
+    image-url-rewrite/enabled: "true"
+    # Lets the default openshift-gitops Argo CD instance manage this namespace.
+    argocd.argoproj.io/managed-by: openshift-gitops

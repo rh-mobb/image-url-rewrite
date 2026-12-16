@@ -1,0 +1,13 @@
+# Target of the quay-mirror rule: quay.io/rhdevelopers/bgd:1.0.0 is rewritten to
+# image-registry.openshift-image-registry.svc:5000/bgd/bgd:1.0.0
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: bgd
+  namespace: bgd
+spec:
+  tags:
+    - name: "1.0.0"
+      from:
+        kind: DockerImage
+        name: quay.io/rhdevelopers/bgd:1.0.0
